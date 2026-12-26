@@ -206,7 +206,7 @@ def _verify_write_focus(proc: str = "", title: str = "", *, wants_url_bar: bool 
         if fg_pid and screenview.is_own_pid(fg_pid):
             return False, "Keyboard focus is still on JARVIS's own window; refusing to send text."
         if _is_browser_window(fg_proc or proc, fg_title or title) and not wants_url_bar:
-            view = screenview.look(budget_s=0.35, allow_ocr=False)
+            view = screenview.look(budget_s=0.25, allow_ocr=False)
             win_rect = getattr(view, "window_rect", (0, 0, 0, 0))
             for el in getattr(view, "elements", []):
                 if getattr(el, "focused", False) and _is_browser_chrome_input(el, win_rect, False):
@@ -324,7 +324,7 @@ def _select_write_target(
     # 1. Try UIA accessible controls (never fall back to browser address/search bar!)
     if target_pt is None:
         try:
-            view = screenview.look(budget_s=0.85, allow_ocr=False)
+            view = screenview.look(budget_s=0.50, allow_ocr=False)
             win_rect = getattr(view, "window_rect", (0, 0, 0, 0))
             edit_roles = ("edit", "textbox", "searchbox", "document")
             elements = [
@@ -371,7 +371,7 @@ def _select_write_target(
     # 3. Safe editor-pane fallback inside the focused window rect
     if target_pt is None:
         try:
-            view = screenview.look(budget_s=0.5, allow_ocr=False)
+            view = screenview.look(budget_s=0.35, allow_ocr=False)
             wx, wy, ww, wh = view.window_rect if view.window_rect[2] > 0 else (0, 0, *pyautogui.size())
             target_pt = (int(wx + ww * 0.56), int(wy + wh * 0.45))
         except Exception:
@@ -386,7 +386,7 @@ def _select_write_target(
         player=player,
         label=f"Select: {desc[:18]}" if desc else "Select write spot",
     )
-    time.sleep(0.10)
+    time.sleep(0.04)
     return chosen
 
 
@@ -498,7 +498,7 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1, player=None, l
                 pass
         if player and hasattr(player, "show_action_spot"):
             player.show_action_spot(ix, iy, label or ("Double-click" if click_n == 2 else "Click"))
-        pyautogui.moveTo(ix, iy, duration=0.14)
+        pyautogui.moveTo(ix, iy, duration=0.05)
         pyautogui.click(ix, iy, button=button, clicks=click_n, interval=gap)
         return f"{'Double-c' if click_n == 2 else 'C'}licked ({ix}, {iy}) [{button}]"
     _focus_front_if_own()
@@ -823,9 +823,17 @@ def _screen_find(description: str, window_hint: str = "", timeout_ms: int = 10_0
 
         _require_pyautogui()
         w, h = pyautogui.size()
-        img  = pyautogui.screenshot()
-        buf  = io.BytesIO()
-        img.save(buf, format="PNG")
+        img = pyautogui.screenshot()
+        buf = io.BytesIO()
+        mime_type = "image/jpeg"
+        try:
+            small = img.convert("RGB")
+            small.thumbnail((1280, 720))
+            small.save(buf, format="JPEG", quality=78, optimize=False)
+        except Exception:
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            mime_type = "image/png"
         image_bytes = buf.getvalue()
 
         hint = f" Active window: {window_hint[:120]}." if window_hint else ""
@@ -843,8 +851,8 @@ def _screen_find(description: str, window_hint: str = "", timeout_ms: int = 10_0
 
         from core import gemini
         response = gemini.call(
-            [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
-            tier=gemini.FAST, timeout_ms=timeout_ms,
+            [gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type), prompt],
+            tier=gemini.FAST, timeout_ms=timeout_ms, vision=True, distributed=True,
         )
         if response is None:
             return None
@@ -937,6 +945,7 @@ def _vision_click(
     player=None,
     button: str = "left",
     clicks: int = 1,
+    before_view=None,
 ) -> str:
     """Locate a visual UI target via Gemini Vision and click/double-click/right-click its coordinates."""
     desc = (description or "").strip()
@@ -947,7 +956,6 @@ def _vision_click(
         return outcome.failed("computer_control", f"Could not visually locate {desc!r} on screen.")
     x, y = coords
     before_pid, before_title, before_proc = 0, "", ""
-    before_view = None
     screenview = None
     try:
         from core import screenview as _sv
@@ -960,7 +968,8 @@ def _vision_click(
                 x=x, y=y,
             )
         before_proc, before_title, before_pid, _ = screenview._foreground()
-        before_view = screenview.look(budget_s=0.45, allow_ocr=False)
+        if before_view is None and not screenview.is_own_pid(before_pid):
+            before_view = screenview.look(budget_s=0.30, allow_ocr=False)
     except Exception:
         pass
     click_n = max(1, int(clicks or 1))
@@ -972,20 +981,17 @@ def _vision_click(
         player.show_action_spot(x, y, f"{'Double-click: ' if click_n == 2 else ''}{desc}")
     _click(x, y, btn, click_n, player=player, label=desc)
 
-    time.sleep(0.45 if click_n > 1 else 0.16)
+    time.sleep(0.28 if click_n > 1 else 0.08)
     win_changed = False
     ui_changed = None
     if screenview is not None:
         try:
             after_proc, after_title, after_pid, _ = screenview._foreground()
             win_changed = (after_pid != before_pid) or (after_title != before_title)
-            after_view = screenview.look(budget_s=0.45, allow_ocr=False)
-            if (
-                before_view is not None
-                and getattr(before_view, "digest", "")
-                and getattr(after_view, "digest", "")
-            ):
-                ui_changed = bool(screenview.changed(before_view, after_view))
+            if not win_changed and before_view is not None and getattr(before_view, "digest", ""):
+                after_view = screenview.look(budget_s=0.30, allow_ocr=False)
+                if getattr(after_view, "digest", ""):
+                    ui_changed = bool(screenview.changed(before_view, after_view))
             if (
                 click_n > 1
                 and "explorer" in (before_proc or "").lower()
@@ -1063,19 +1069,16 @@ def _dispatch_target_click(
             # Try clicking visible elements (including open Bookmark popups/menus) directly
             # BEFORE changing focus, since raising a parent window dismisses popups.
             vis_res = _vision_click(desc, window_hint=window_hint, player=player, button=btn, clicks=clicks)
-            if vis_res.startswith("status=done "):
+            if vis_res.startswith(("status=done ", "status=unverified ")):
                 return vis_res
         if fronts:
             try:
                 screenact.focus_window(fronts[0][0], fronts[0][1], fronts[0][2])
-                time.sleep(0.15)
+                time.sleep(0.08)
             except Exception:
                 pass
         return screen_agent({"action": agent_action, "label": desc}, player)
-    uia_res = screen_agent({"action": agent_action, "label": desc}, player)
-    if uia_res.startswith(("status=done", "status=unverified", "pending")) or "Multiple controls" in uia_res:
-        return uia_res
-    return _vision_click(desc, window_hint=window_hint, player=player, button=btn, clicks=clicks)
+    return screen_agent({"action": agent_action, "label": desc}, player)
 
 
 def _editor_write(

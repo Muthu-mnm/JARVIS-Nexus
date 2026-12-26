@@ -134,24 +134,26 @@ def _inspect(params, player):
                     break
         except Exception:
             pass
-    view = screenview.look(budget_s=1.2, allow_ocr=False)
+    view = screenview.look(budget_s=0.60, allow_ocr=False)
 
     def _try_vision_fallback(reason: str) -> str:
         if not label or _sensitive.search(label):
             return outcome.failed("screen_agent", reason)
         try:
             from actions.computer_control import _vision_click
-            res = _vision_click(label, window_hint=view.title, player=player, button=btn, clicks=click_count)
+            res = _vision_click(
+                label,
+                window_hint=view.title,
+                player=player,
+                button=btn,
+                clicks=click_count,
+                before_view=view,
+            )
         except Exception:
             return ""
         if not res.startswith(("status=done ", "status=unverified ")):
             return ""
-        time.sleep(0.25 if click_count > 1 else 0.2)
-        try:
-            after = screenview.look(budget_s=0.9, allow_ocr=False)
-            return res + "\n" + _describe(after)
-        except Exception:
-            return res
+        return res
 
     click_count = 2 if action == "double_click" else 1
     btn = "right" if action == "right_click" else "left"
@@ -163,8 +165,8 @@ def _inspect(params, player):
             fronts = screenview.front_windows(limit=1)
             if click_count > 1 and fronts:
                 screenact.focus_window(fronts[0][0], fronts[0][1], fronts[0][2])
-                time.sleep(0.15)
-                view = screenview.look(budget_s=1.2, allow_ocr=False)
+                time.sleep(0.08)
+                view = screenview.look(budget_s=0.60, allow_ocr=False)
             else:
                 fb = _try_vision_fallback("No reliable foreground controls available.")
                 if fb:
@@ -173,10 +175,10 @@ def _inspect(params, player):
             fronts = screenview.front_windows(limit=1)
             if fronts:
                 screenact.focus_window(fronts[0][0], fronts[0][1], fronts[0][2])
-                time.sleep(0.15)
-                view = screenview.look(budget_s=1.2, allow_ocr=False)
+                time.sleep(0.08)
+                view = screenview.look(budget_s=0.60, allow_ocr=False)
     elif view.degraded and not view.elements and view.pid:
-        view = screenview.look(budget_s=1.2, allow_ocr=False)
+        view = screenview.look(budget_s=0.50, allow_ocr=False)
     if action == "read":
         return _describe(view, label)
     if action not in ("click", "double_click", "right_click") or not label:
@@ -214,8 +216,21 @@ def _inspect(params, player):
         act = screenact.click(click_target, button=btn, clicks=click_count, expect_process=view.app, expect_pid=view.pid)
         if not act.ok:
             return outcome.failed("screen_agent", act.error or "Click failed.")
-        time.sleep(0.45 if click_count > 1 else 0.15)
-        after = screenview.look(budget_s=1.0, allow_ocr=False)
+        time.sleep(0.28 if click_count > 1 else 0.08)
+        if click_count > 1 and not expected:
+            try:
+                fg_app, fg_title, fg_pid, _ = screenview._foreground()
+                if fg_pid != view.pid or (fg_title and fg_title != view.title):
+                    return outcome.done(
+                        "screen_agent",
+                        verified=True,
+                        action="double_click",
+                        target=target.name or label,
+                        opened=fg_title or fg_app,
+                    )
+            except Exception:
+                pass
+        after = screenview.look(budget_s=0.45, allow_ocr=False)
         if expected and not visible(view) and after.pid == view.pid and visible(after):
             return outcome.done("screen_agent", verified=True, observed=expected) + "\n" + _describe(after)
         if click_count > 1 and (after.pid != view.pid or (after.title and after.title != view.title)):

@@ -97,9 +97,9 @@ pyperclip = LazyModule("pyperclip")
 # waits that the input stack itself needs, and making them generous here would
 # be paying twice.
 # ---------------------------------------------------------------------------
-MOVE_S = 0.16          # cursor travel, long enough for hover states to fire
-HOVER_S = 0.05         # let a hover-activated control notice the cursor
-AFTER_CLICK_S = 0.05
+MOVE_S = 0.06          # cursor travel, long enough for hover states to fire
+HOVER_S = 0.02         # let a hover-activated control notice the cursor
+AFTER_CLICK_S = 0.03
 DRAG_HOLD_S = 0.12     # held still at the end of a drag before letting go
 AFTER_KEY_S = 0.03
 CHORD_GAP_S = 0.025    # between the keys of a chord, going down and coming up

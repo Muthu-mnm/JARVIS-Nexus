@@ -73,15 +73,14 @@ def _streams_youtube() -> bool:
 
 def _default_where() -> str:
     """Where a YouTube video plays when the user did not say: the setting
-    `video_where` ("display" — the assistant's own display, as before — or
-    "browser"). Members asked for YouTube in their own browser every time
-    ("not on the built-in display but in YouTube on Chrome"): one setting."""
+    `video_where` ("browser" — YouTube in the user's browser, the default — or
+    "display" inside the JARVIS dashboard)."""
     try:
         from memory.config_manager import load_api_keys
         v = str(load_api_keys().get("video_where") or "").strip().lower()
     except Exception:
         v = ""
-    return v if v in ("display", "browser") else "display"
+    return v if v in ("display", "browser") else "browser"
 
 
 # A video's own page on YouTube, in any of the forms a search result links it:
@@ -117,6 +116,12 @@ def _open_youtube_in_browser(source: str, browser: str = "ego lite") -> str:
     from urllib.parse import quote_plus
     from actions.browser_control import browser_control
     url = source if _is_url(source) else _find_youtube_video(source)
+    if not url and not _is_url(source):
+        try:
+            from actions.youtube_video import _scrape_first_video_url
+            url = _scrape_first_video_url(source) or ""
+        except Exception:
+            url = ""
     kind = "video" if url else "search"
     url = url or "https://www.youtube.com/results?search_query=" + quote_plus(source)
     res = browser_control({"action": "go_to", "url": url, "browser": browser})
@@ -534,10 +539,10 @@ TOOL = {
         "are putting it on the display, and do not wait or call it again. "
         "THIS IS THE TOOL FOR PLAYING ANY VIDEO OR SONG, ON YOUTUBE TOO: never "
         "browser_control or a web search for that - they leave a page of "
-        "results; this finds the video itself and plays it. Set 'where' to "
-        "'browser' when the user wants it in YouTube / their browser (pass the requested browser), "
-        "'display' when they want it on the assistant's own display, and leave "
-        "it out when they did not say (their setting decides). "
+        "results; this finds the video itself and plays it. By default, YouTube "
+        "songs and videos open in the browser ('where=browser') rather than "
+        "inside the JARVIS dashboard; only pass where='display' when the user "
+        "explicitly asks to play it inside JARVIS's own window. "
         "When it answers 'status=opened where=browser', the video was opened "
         "in the browser, playback unverified: say so in one short sentence. "
         "If it fails, report why; never open a browser instead unless the user "
@@ -591,9 +596,8 @@ TOOL = {
             "where": {
                 "type": "STRING",
                 "description": (
-                    "Where a video from the web plays: 'browser' (YouTube in the "
-                    "user's own browser) or 'display' (the assistant's own "
-                    "display). Leave it out when the user did not say."
+                    "Where a video from the web plays: 'browser' (default — YouTube in the "
+                    "user's browser) or 'display' (inside the JARVIS dashboard, only if asked)."
                 ),
                 "enum": ["browser", "display"],
             },
