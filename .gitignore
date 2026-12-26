@@ -1,0 +1,59 @@
+# JARVIS — what never belongs in the repository
+# Everything listed here is created on first run or holds private keys/memory.
+
+# Secrets & credentials
+config/api_keys.json
+config/api_keys.json.broken-*
+config/*.json
+config/*.pem
+config/*.key
+config/*.crt
+config/certs/
+config/whatsapp_web/
+config/ego_lite/
+**/token*.json
+**/client_secret*.json
+*credentials*.json
+*.pem
+*.key
+*.crt
+.env
+.env.*
+
+# Personal data, memory, routines & cached state
+memory/*.json
+memory/*.md
+memory/*.db
+memory/*.sqlite*
+cloud_state/
+data/
+
+# Python build noise
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Runtime output
+*.log
+logs/
+downloads/
+screenshots/
