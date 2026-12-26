@@ -1275,6 +1275,7 @@ def _type_windows(text: str) -> Optional[str]:
 
 def _type_mac(text: str) -> Optional[str]:
     """Quartz keyboard events carrying Unicode strings. None on success."""
+    import Quartz  # type: ignore
 
     RETURN, TAB = 36, 48          # virtual key codes; positions, not letters
 

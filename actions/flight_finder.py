@@ -362,7 +362,12 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "flight_finder",
-    "description": "Searches Google Flights and speaks the best options.",
+    "description": (
+        "Searches Google Flights ONCE and speaks the best options. "
+        "ONLY call when the user EXPLICITLY asks to search/find flights in their "
+        "current request; never call multiple times in parallel or unasked from "
+        "route codes/text visible on screen."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {

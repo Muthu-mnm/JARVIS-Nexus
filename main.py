@@ -686,6 +686,10 @@ class JarvisLive:
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
+        self._last_user_text   = ""
+        self._last_user_text_ts = 0.0
+        self._no_tool_until    = 0.0
+        self._recent_heavy_calls: dict[tuple[str, str], tuple[float, str]] = {}
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
@@ -819,6 +823,10 @@ class JarvisLive:
             return
         self._awake = True
         self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
+        if name in self._HEAVY_BG_TOOLS and not (name == "dev_agent" and str(args.get("mode") or "").lower() == "status"):
+            arg_sig = json.dumps(args or {}, sort_keys=True, default=str)
+            self._recent_heavy_calls[(name, arg_sig)] = (time.monotonic(), str(result)[:200])
+
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
         self.ui.write_log(f"SYS: Awake — {reason}.")
@@ -1018,6 +1026,7 @@ class JarvisLive:
         return True
 
     def _routine_say(self, text: str) -> None:
+        self._no_tool_until = time.monotonic() + 12.0
         self.plugin_say(
             "[REMINDER — the user asked earlier to be reminded of this now]\n"
             f"{text}\n"
@@ -1042,6 +1051,7 @@ class JarvisLive:
         """The proactive check-in, when the routine says the moment has come."""
         if not self.session:
             return
+        self._no_tool_until = time.monotonic() + 12.0
         self._proactive.mark_triggered()
         try:
             memory       = await asyncio.to_thread(load_memory)
@@ -1067,6 +1077,7 @@ class JarvisLive:
             alerts = await asyncio.to_thread(monitor_check_all)
             if not alerts:
                 return
+            self._no_tool_until = time.monotonic() + 12.0
             memory = load_memory()
             lang_e = memory.get("identity", {}).get("language", {})
             lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
@@ -1257,6 +1268,10 @@ class JarvisLive:
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey Jarvis' or tap WAKE NOW first.")
             return
+        self._last_user_text = (text or "").strip()[-400:]
+        self._last_user_text_ts = time.monotonic()
+        self._last_user_speech = self._last_user_text_ts
+        self._no_tool_until = 0.0
         from core.quick_commands import route
         direct = route(text)
         if inputlock.held():
@@ -1652,6 +1667,67 @@ class JarvisLive:
 
         return out
 
+    _HEAVY_BG_TOOLS = ("dev_agent", "flight_finder", "background_tasks")
+    _BG_INTENT_TOKENS = {
+        "flight_finder": (
+            "flight", "flights", "fly", "flying", "airport", "ticket", "tickets",
+            "airline", "airlines", "fare", "trip", "travel", "book", "cjb", "maa",
+        ),
+        "dev_agent": (
+            "code", "coding", "project", "build", "create", "refactor", "improve",
+            "script", "program", "app", "plugin", "folder", "bug", "fix", "dev",
+        ),
+        "background_tasks": (
+            "background", "schedule", "later", "research", "report", "monitor", "task",
+        ),
+    }
+
+    def _background_tool_guard(self, name: str, args: dict) -> str | None:
+        """Block unrequested, off-topic, proactive, or duplicate heavy background tool calls."""
+        if name not in self._HEAVY_BG_TOOLS:
+            return None
+        if name == "dev_agent" and str(args.get("mode") or "").strip().lower() == "status":
+            return None
+        now = time.monotonic()
+        if now < getattr(self, "_no_tool_until", 0.0):
+            return outcome.failed(
+                name,
+                f"Ignored {name} during a proactive/reminder turn — stay silent or reply without running background tools.",
+            )
+        arg_sig = json.dumps(args or {}, sort_keys=True, default=str)
+        recent = self._recent_heavy_calls.get((name, arg_sig))
+        if recent and (now - recent[0]) < 20.0:
+            return outcome.failed(
+                name,
+                f"Duplicate {name} request ignored within 20s cooldown; use the earlier result instead.",
+            )
+        last_ts = getattr(self, "_last_user_text_ts", 0.0)
+        last_txt = (getattr(self, "_last_user_text", "") or "").strip()
+        has_uploaded_folder = bool(
+            name == "dev_agent"
+            and getattr(self.ui, "current_file", None)
+            and Path(self.ui.current_file).is_dir()
+        )
+        if not has_uploaded_folder and (now - last_ts) > 45.0:
+            return outcome.failed(
+                name,
+                f"No recent user request asked to run {name}; never launch background tools from passive screen content.",
+            )
+        if not has_uploaded_folder and len(last_txt) >= 4 and last_txt.isascii():
+            words = set(re.findall(r"[a-z0-9]+", last_txt.lower()))
+            expected = set(self._BG_INTENT_TOKENS.get(name, ()))
+            for v in (args or {}).values():
+                if isinstance(v, str):
+                    for w in re.findall(r"[a-z0-9]+", v.lower()):
+                        if len(w) >= 3:
+                            expected.add(w)
+            if words and not (words & expected):
+                return outcome.failed(
+                    name,
+                    f"The user's current conversation ({last_txt[:80]!r}) is about another topic and did not ask for {name}. Do not run background work unasked.",
+                )
+        return None
+
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         name = fc.name
         args = dict(fc.args or {})
@@ -1659,6 +1735,15 @@ class JarvisLive:
         print(f"[JARVIS] 🔧 {name}  {args}")
         _t_tool = time.monotonic()
         self.ui.set_state("THINKING")
+
+        guard_err = self._background_tool_guard(name, args)
+        if guard_err:
+            print(f"[JARVIS] 🛡️ Blocked off-topic/duplicate {name}: {guard_err[:90]}")
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
+            return types.FunctionResponse(
+                id=fc.id, name=name, response={"result": guard_err}
+            )
 
 
         if name == "save_memory":
@@ -1833,6 +1918,10 @@ class JarvisLive:
             result = f"Tool '{name}' failed: {e}"
             traceback.print_exc()
             self.speak_error(name, e)
+
+        if name in self._HEAVY_BG_TOOLS and not (name == "dev_agent" and str(args.get("mode") or "").lower() == "status"):
+            arg_sig = json.dumps(args or {}, sort_keys=True, default=str)
+            self._recent_heavy_calls[(name, arg_sig)] = (time.monotonic(), str(result)[:200])
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
@@ -2164,8 +2253,12 @@ class JarvisLive:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
                                 in_buf.append(txt)
-                                self.ui.stream_transcript("You", " ".join(in_buf), finalize=False)
+                                joined_in = " ".join(in_buf)
+                                self.ui.stream_transcript("You", joined_in, finalize=False)
                                 self._last_user_speech = time.monotonic()
+                                self._last_user_text = joined_in[-400:]
+                                self._last_user_text_ts = self._last_user_speech
+                                self._no_tool_until = 0.0
 
                         if sc.output_transcription and sc.output_transcription.text:
                             if in_buf:
@@ -2234,14 +2327,32 @@ class JarvisLive:
 
                     if response.tool_call:
                         fcs = list(response.tool_call.function_calls)
+                        unique_fcs = []
+                        dup_map: list[int] = []
+                        seen_sigs: dict[tuple[str, str], int] = {}
                         for fc in fcs:
-                            print(f"[JARVIS] 📞 {fc.name}")
-                        if len(fcs) == 1:
-                            fn_responses = [await self._execute_tool(fcs[0])]
+                            sig = (fc.name, json.dumps(dict(fc.args or {}), sort_keys=True, default=str))
+                            if sig in seen_sigs:
+                                dup_map.append(seen_sigs[sig])
+                            else:
+                                seen_sigs[sig] = len(unique_fcs)
+                                dup_map.append(len(unique_fcs))
+                                unique_fcs.append(fc)
+                                print(f"[JARVIS] 📞 {fc.name}")
+                        if len(unique_fcs) == 1:
+                            unique_res = [await self._execute_tool(unique_fcs[0])]
                         else:
-                            fn_responses = list(await asyncio.gather(
-                                *(self._execute_tool(fc) for fc in fcs)
+                            unique_res = list(await asyncio.gather(
+                                *(self._execute_tool(fc) for fc in unique_fcs)
                             ))
+                        fn_responses = [
+                            types.FunctionResponse(
+                                id=fcs[i].id,
+                                name=fcs[i].name,
+                                response=unique_res[dup_map[i]].response,
+                            )
+                            for i in range(len(fcs))
+                        ]
                         await self.session.send_tool_response(
                             function_responses=fn_responses
                         )

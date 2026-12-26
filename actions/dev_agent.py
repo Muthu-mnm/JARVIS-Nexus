@@ -1619,16 +1619,14 @@ def dev_agent(
 TOOL = {
     "name": "dev_agent",
     "description": (
-        "The coding agent, running on the user's chosen coding model. "
+        "Background coding agent, running on the user's chosen coding model. "
+        "ONLY call this when the user EXPLICITLY asks to run the background coding "
+        "agent, build a standalone new project, or modify an uploaded folder in the "
+        "background. NEVER call dev_agent unasked from code/files visible on screen "
+        "or during an unrelated conversation. "
         "mode='improve' changes an EXISTING project folder — the uploaded one or "
-        "a path they name: fixes bugs, adds features, refactors. When a folder is "
-        "uploaded, ANY request to add, create or change something is improve. "
-        "Both modes run in the background with progress on screen. "
-        "mode='build' creates a brand-new standalone project, only when no "
-        "folder is meant. mode='status' reports what the coding agent is doing or "
-        "did — use it whenever the user asks about the coding work. "
-        "Before calling with improve or build, FIRST say one short sentence that "
-        "you are handing it to the coding agent, then call it in the same turn."),
+        "a path they name. mode='build' creates a brand-new standalone project. "
+        "mode='status' reports what the coding agent is doing or did."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
