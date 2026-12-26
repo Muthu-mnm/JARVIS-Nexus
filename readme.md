@@ -14,7 +14,7 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 ### 2. Live Screen Awareness & Direct GUI Control
 - **Continuous Screen Sharing** ([`actions/screen_processor.py`](actions/screen_processor.py)): Shares live multi-monitor desktop frames while JARVIS is active so visual questions, UI targets, and file/code actions work immediately.
 - **Desktop & Accessibility Control** ([`actions/computer_control.py`](actions/computer_control.py), [`actions/screen_agent.py`](actions/screen_agent.py), [`core/screenview.py`](core/screenview.py), [`core/screenact.py`](core/screenact.py)):
-  - Combines OS accessibility trees (Windows UIA, macOS AX, Linux AT-SPI) with Gemini Vision coordinate lookup (`screen_click`, `double_click`, `right_click`, `smart_type`, `clear_field`, `scroll`, `hotkey`), closed-loop focus/screen verification, and browser URL-bar protection.
+  - Combines OS accessibility trees (Windows UIA, macOS AX, Linux AT-SPI) with low-latency JPEG Gemini Vision targeting (`screen_click`, `double_click`, `right_click`, `smart_type`, `clear_field`, `scroll`, `hotkey`), closed-loop focus/screen verification, and browser URL-bar protection.
   - **Code Editor Writing (`editor_write`)**: Automatically focuses VS Code / active code editors, switches to an existing open file tab or creates a new tab cleanly, writes multi-line code cleanly via clipboard/keystrokes, and saves.
   - **Desktop Screen Recording (`screen_record`)**: Captures 1–15s MP4 clips directly to Desktop.
 - **App Launching** ([`actions/open_app.py`](actions/open_app.py)): Launches installed apps directly via system catalogs, URI schemes, or Start Menu / Spotlight search using the agent pointer.
@@ -28,7 +28,7 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 ### 4. Browser Control & Multi-Source Web Search
 - **Browser Automation** ([`actions/browser_control.py`](actions/browser_control.py)): Supports **Ego Lite** (default), Google Chrome, Microsoft Edge, Firefox, Brave, Opera, and Vivaldi via Playwright and native UI controls (`go_to`, `search`, `new_tab`, `switch_tab`, `close_tab`, `close_other_tabs`, `smart_click`, `smart_type`, `get_text`, `scroll`, `screenshot`).
 - **Multi-Source Web Search** ([`actions/web_search.py`](actions/web_search.py)): Supports `search`, `news`, `research`, and `skydive` multi-source lookups.
-- **Media Playback** ([`actions/video_player.py`](actions/video_player.py), [`actions/youtube_video.py`](actions/youtube_video.py)): Plays local/direct videos in the HUD or YouTube in the browser (`yt-dlp` & transcript summaries).
+- **Media Playback** ([`actions/video_player.py`](actions/video_player.py), [`actions/youtube_video.py`](actions/youtube_video.py)): Opens YouTube songs and videos directly in the browser by default (`where='browser'`), and plays local files or direct media URLs in the HUD (`yt-dlp` & transcript summaries).
 
 ### 5. English Practice Studio
 - **Practice Mode** ([`gui/practice_view.py`](gui/practice_view.py), [`core/practice.py`](core/practice.py), [`plugins/practice_mode.py`](plugins/practice_mode.py)): Dedicated full-screen English speaking & fluency coaching view with drill categories, difficulty levels, coach modes, live polish/review cards, and mistake tracking.
@@ -51,8 +51,8 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 ### Quick Setup
 
 ```bash
-git clone <your-repo-url>
-cd JARVIS
+git clone https://github.com/Muthu-mnm/JARVIS-Nexus.git
+cd JARVIS-Nexus
 python setup.py
 ```
 
@@ -97,20 +97,21 @@ JARVIS/
 │   ├── dev_agent.py         # Coding agent for workspace edits
 │   ├── file_controller.py   # Local file open, list, read, write, search & Trash ops
 │   ├── file_processor.py    # Document/PDF/Office text extraction
+│   ├── mcp_client.py        # External MCP tool/resource caller
 │   ├── open_app.py          # App launcher via catalog, URI scheme, or Start/Spotlight search
 │   ├── screen_agent.py      # Accessibility tree read, click, double_click, right_click
 │   ├── screen_processor.py  # Live screen capture & vision inspection
 │   ├── web_search.py        # Web, news, research & skydive search
 │   ├── window_control.py    # Window focus, tile, snap, minimize/maximize
 │   └── ...                  # Reminders, routines, weather, background tasks, video/YouTube
-├── core/                    # Core runtime (gemini, screenview, screenact, hot_reload, hotkey, tts, stt, practice)
+├── core/                    # Core runtime (gemini, mcp_client, screenview, screenact, hot_reload, hotkey, tts, stt, practice)
 ├── gui/                     # PyQt6 UI (floating_orb, agent_border, window, hud, practice_view, widgets, theme)
 ├── providers/               # Pluggable STT, LLM & TTS backends
 ├── plugins/                 # Drop-in user plugins (e.g. practice_mode.py, opensky.py, gmail_summary.py)
 ├── dashboard/               # FastAPI remote phone dashboard server & static frontend
-├── memory/                  # Config & long-term memory managers
+├── memory/                  # Config & SQLite/FTS5 long-term memory managers
 ├── agents/                  # Subagent profiles (general.md, researcher.md)
-└── tools/                   # Verification & test scripts (test_quick_commands.py)
+└── tools/                   # Verification & regression suites (test_quick_commands, test_desktop_verification, test_memory_sqlite, test_mcp_client)
 ```
 
 ---
