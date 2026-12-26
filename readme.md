@@ -6,7 +6,7 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 
 ## Key Features
 
-### 1. Skydive-Style Floating Orb & Dashboard UI
+### 1. Floating Orb & Dashboard UI
 - **Floating Mascot Orb** ([`gui/floating_orb.py`](gui/floating_orb.py)): Always-on-top frosted-glass pill bar with animated mascot, live streaming chat drawer (`You` & `JARVIS` bubbles), mic mute toggle, right-click quick menu, and **LIVE SCREEN** indicator.
 - **Full HUD Window** ([`gui/window.py`](gui/window.py), [`gui/hud.py`](gui/hud.py), [`gui/look.py`](gui/look.py)): Arc Core centrepiece, live conversation stream, drawers (`SETUP`, `CONTROLS`, `LOOK`, `PLUGINS`, `MEMORY`, `PRACTICE`, `SCREEN`), tray integration, and customizable themes ([`gui/theme.py`](gui/theme.py)).
 - **Dedicated Skydive Agent Pointer** ([`gui/agent_border.py`](gui/agent_border.py)): Compact dark agent mouse cursor and click-ripple overlay showing every pointer action on screen without intrusive screen borders.
