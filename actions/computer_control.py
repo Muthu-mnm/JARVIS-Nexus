@@ -198,6 +198,24 @@ def _is_browser_chrome_input(el, win_rect: tuple[int, int, int, int], wants_url_
     return False
 
 
+def _verify_write_focus(proc: str = "", title: str = "", *, wants_url_bar: bool = False) -> tuple[bool, str]:
+    """Confirm keyboard focus is NOT on JARVIS's own window or a browser URL/search bar."""
+    try:
+        from core import screenview
+        fg_proc, fg_title, fg_pid, _ = screenview._foreground()
+        if fg_pid and screenview.is_own_pid(fg_pid):
+            return False, "Keyboard focus is still on JARVIS's own window; refusing to send text."
+        if _is_browser_window(fg_proc or proc, fg_title or title) and not wants_url_bar:
+            view = screenview.look(budget_s=0.35, allow_ocr=False)
+            win_rect = getattr(view, "window_rect", (0, 0, 0, 0))
+            for el in getattr(view, "elements", []):
+                if getattr(el, "focused", False) and _is_browser_chrome_input(el, win_rect, False):
+                    return False, "Keyboard focus landed in the browser address/search bar instead of the page editor."
+        return True, fg_title or title
+    except Exception:
+        return True, title
+
+
 def _select_write_target(
     x=None,
     y=None,
@@ -383,8 +401,13 @@ def _type(
     player=None,
 ) -> str:
     _require_pyautogui()
+    chosen = None
     if select:
-        _select_write_target(x=x, y=y, description=description, app=app, player=player)
+        chosen = _select_write_target(x=x, y=y, description=description, app=app, player=player)
+    wants_url = any(k in (description or "").lower() for k in ("address", "url", "omnibox", "search bar", "search box"))
+    ok, info = _verify_write_focus(chosen[1] if chosen else "", chosen[2] if chosen else "", wants_url_bar=wants_url)
+    if not ok:
+        return outcome.failed("computer_control", info)
     has_code_chars = ("\n" in text) or any(c in text for c in "()[]{}\"'`:;<>\\/")
     if (len(text) > 12 or has_code_chars) and _paste_preserve_clipboard(text):
         return f"Typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
@@ -428,8 +451,13 @@ def _smart_type(
     player=None,
 ) -> str:
     _require_pyautogui()
+    chosen = None
     if select:
-        _select_write_target(x=x, y=y, description=description, app=app, player=player)
+        chosen = _select_write_target(x=x, y=y, description=description, app=app, player=player)
+    wants_url = any(k in (description or "").lower() for k in ("address", "url", "omnibox", "search bar", "search box"))
+    ok, info = _verify_write_focus(chosen[1] if chosen else "", chosen[2] if chosen else "", wants_url_bar=wants_url)
+    if not ok:
+        return outcome.failed("computer_control", info)
     if player and hasattr(player, "show_agent_pointer"):
         try:
             cx, cy = pyautogui.position()
@@ -437,7 +465,9 @@ def _smart_type(
         except Exception:
             pass
     if clear_first:
-        _clear_field(select=False)
+        res_clear = _clear_field(select=False)
+        if str(res_clear).startswith("status=failed"):
+            return res_clear
         time.sleep(0.1)
 
     has_code_chars = ("\n" in text) or any(c in text for c in "()[]{}\"'`:;<>\\/")
@@ -569,12 +599,16 @@ def _clear_field(
     chosen = None
     if select:
         chosen = _select_write_target(x=x, y=y, description=description, app=app, player=player)
+    wants_url = any(k in (description or "").lower() for k in ("address", "url", "omnibox", "search bar", "search box"))
+    ok, info = _verify_write_focus(chosen[1] if chosen else "", chosen[2] if chosen else "", wants_url_bar=wants_url)
+    if not ok:
+        return outcome.failed("computer_control", info)
     select_key = "command" if _get_os() == "mac" else "ctrl"
     pyautogui.hotkey(select_key, "a")
     time.sleep(0.08)
     pyautogui.press("backspace")
     time.sleep(0.05)
-    target_desc = description or (chosen[2] if chosen else "active field")
+    target_desc = description or info or (chosen[2] if chosen else "active field")
     return outcome.done("computer_control", action="clear_field", target=target_desc, verified=True)
 
 def _focus_window(title: str) -> str:
@@ -913,8 +947,11 @@ def _vision_click(
         return outcome.failed("computer_control", f"Could not visually locate {desc!r} on screen.")
     x, y = coords
     before_pid, before_title, before_proc = 0, "", ""
+    before_view = None
+    screenview = None
     try:
-        from core import screenview
+        from core import screenview as _sv
+        screenview = _sv
         pid = screenview.window_pid_at(x, y)
         if pid and screenview.is_own_pid(pid):
             return outcome.failed(
@@ -923,6 +960,7 @@ def _vision_click(
                 x=x, y=y,
             )
         before_proc, before_title, before_pid, _ = screenview._foreground()
+        before_view = screenview.look(budget_s=0.45, allow_ocr=False)
     except Exception:
         pass
     click_n = max(1, int(clicks or 1))
@@ -933,15 +971,26 @@ def _vision_click(
     if player and hasattr(player, "show_action_spot"):
         player.show_action_spot(x, y, f"{'Double-click: ' if click_n == 2 else ''}{desc}")
     _click(x, y, btn, click_n, player=player, label=desc)
-    if click_n > 1:
-        time.sleep(0.45)
+
+    time.sleep(0.45 if click_n > 1 else 0.16)
+    win_changed = False
+    ui_changed = None
+    if screenview is not None:
         try:
-            from core import screenview
             after_proc, after_title, after_pid, _ = screenview._foreground()
+            win_changed = (after_pid != before_pid) or (after_title != before_title)
+            after_view = screenview.look(budget_s=0.45, allow_ocr=False)
             if (
-                "explorer" in (before_proc or "").lower()
-                and after_pid == before_pid
-                and after_title == before_title
+                before_view is not None
+                and getattr(before_view, "digest", "")
+                and getattr(after_view, "digest", "")
+            ):
+                ui_changed = bool(screenview.changed(before_view, after_view))
+            if (
+                click_n > 1
+                and "explorer" in (before_proc or "").lower()
+                and not win_changed
+                and not ui_changed
             ):
                 return outcome.unverified(
                     "computer_control",
@@ -950,7 +999,24 @@ def _vision_click(
                 )
         except Exception:
             pass
-    return outcome.done("computer_control", action=act_name, clicked=desc, x=x, y=y, clicks=click_n, button=btn, method="vision")
+
+    if click_n == 1 and not win_changed and ui_changed is False:
+        return outcome.unverified(
+            "computer_control",
+            f"Clicked {desc!r} at ({x}, {y}), but no UI change was observed.",
+            action=act_name, clicked=desc, x=x, y=y, screen_changed=False, method="vision",
+        )
+    return outcome.done(
+        "computer_control",
+        action=act_name,
+        clicked=desc,
+        x=x,
+        y=y,
+        clicks=click_n,
+        button=btn,
+        screen_changed=True if (win_changed or ui_changed) else "unknown",
+        method="vision",
+    )
 
 
 def _dispatch_target_click(
@@ -1095,6 +1161,10 @@ def _editor_write(
         pyautogui.hotkey(mod, "a")
         time.sleep(0.08)
 
+    ok_focus, focus_msg = _verify_write_focus(proc, before_title, wants_url_bar=False)
+    if not ok_focus:
+        return outcome.failed("computer_control", focus_msg)
+
     if text:
         if not _paste_preserve_clipboard(text):
             pyautogui.typewrite(text, interval=0.01)
@@ -1117,8 +1187,21 @@ def _editor_write(
         after_title = after_same[2] if after_same else before_title
         if fname and Path(fname).name.lower() in after_title.lower():
             saved_verified = True
+        elif not fname:
+            saved_verified = True
     else:
         after_title = before_title
+
+    if do_save and fname and not saved_verified:
+        return outcome.unverified(
+            "computer_control",
+            f"Wrote text for {Path(fname).name}, but could not confirm save in window title ({after_title!r}).",
+            action="editor_write",
+            file=fname,
+            window=after_title,
+            lines=len(text.splitlines()) if text else 0,
+            saved=False,
+        )
 
     return outcome.done(
         "computer_control",
@@ -1126,7 +1209,7 @@ def _editor_write(
         file=fname or "(active tab)",
         window=after_title,
         lines=len(text.splitlines()) if text else 0,
-        saved=saved_verified if (do_save and fname) else do_save,
+        saved=saved_verified if do_save else False,
         verified=True,
     )
 

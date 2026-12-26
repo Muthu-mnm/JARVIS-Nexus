@@ -14,7 +14,7 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 ### 2. Live Screen Awareness & Direct GUI Control
 - **Continuous Screen Sharing** ([`actions/screen_processor.py`](actions/screen_processor.py)): Shares live multi-monitor desktop frames while JARVIS is active so visual questions, UI targets, and file/code actions work immediately.
 - **Desktop & Accessibility Control** ([`actions/computer_control.py`](actions/computer_control.py), [`actions/screen_agent.py`](actions/screen_agent.py), [`core/screenview.py`](core/screenview.py), [`core/screenact.py`](core/screenact.py)):
-  - Combines OS accessibility trees (Windows UIA, macOS AX, Linux AT-SPI) with Gemini Vision coordinate lookup (`screen_click`, `double_click`, `right_click`, `smart_type`, `clear_field`, `scroll`, `hotkey`).
+  - Combines OS accessibility trees (Windows UIA, macOS AX, Linux AT-SPI) with Gemini Vision coordinate lookup (`screen_click`, `double_click`, `right_click`, `smart_type`, `clear_field`, `scroll`, `hotkey`), closed-loop focus/screen verification, and browser URL-bar protection.
   - **Code Editor Writing (`editor_write`)**: Automatically focuses VS Code / active code editors, switches to an existing open file tab or creates a new tab cleanly, writes multi-line code cleanly via clipboard/keystrokes, and saves.
   - **Desktop Screen Recording (`screen_record`)**: Captures 1–15s MP4 clips directly to Desktop.
 - **App Launching** ([`actions/open_app.py`](actions/open_app.py)): Launches installed apps directly via system catalogs, URI schemes, or Start Menu / Spotlight search using the agent pointer.
@@ -33,7 +33,9 @@ A cross-platform voice and screen-aware desktop AI assistant built with Python, 
 ### 5. English Practice Studio
 - **Practice Mode** ([`gui/practice_view.py`](gui/practice_view.py), [`core/practice.py`](core/practice.py), [`plugins/practice_mode.py`](plugins/practice_mode.py)): Dedicated full-screen English speaking & fluency coaching view with drill categories, difficulty levels, coach modes, live polish/review cards, and mistake tracking.
 
-### 6. Distributed API Resilience, Local Providers & Live Hot-Reload
+### 6. Hybrid Long-Term Memory, MCP Client, Local Providers & Live Hot-Reload
+- **SQLite + FTS5 Hybrid Memory** ([`memory/memory_manager.py`](memory/memory_manager.py)): Persistent SQLite store (`memory/long_term.db`, ignored by Git) with Porter-stemmed FTS5 full-text search, recall-frequency weighting, and automatic migration from `long_term.json`.
+- **MCP Client Integration** ([`core/mcp_client.py`](core/mcp_client.py), [`actions/mcp_client.py`](actions/mcp_client.py)): Pure-Python Model Context Protocol client supporting both `stdio` subprocess servers and Streamable HTTP (`application/json` / SSE) configured in `config/mcp_servers.json`.
 - **Gemini Fallback & Quota Distribution** ([`core/gemini.py`](core/gemini.py)): Timeout-guarded calls with an automatic fallback ladder across Live throwaway sessions and REST models, plus multi-key rotation support.
 - **Bring Your Own Engine** ([`providers/`](providers/)): Swap Gemini Live for local or hosted components (`stt_whisper.py`, `llm_openai.py` for OpenAI/Groq/DeepSeek/OpenRouter/Ollama/LM Studio, `tts_piper.py`, `tts_elevenlabs.py`, `tts_system.py`).
 - **Automatic Live Hot-Reload** ([`core/hot_reload.py`](core/hot_reload.py), [`core/launch_event.py`](core/launch_event.py)): Watches Python files across runtime packages (`actions`, `core`, `gui`, `memory`, `plugins`, `providers`) and [`core/prompt.txt`](core/prompt.txt) and seamlessly relaunches JARVIS on valid edits.
@@ -118,8 +120,8 @@ JARVIS/
 Before committing changes, run the standard project checks:
 
 ```bash
-python -m py_compile main.py ui.py actions/*.py core/*.py gui/*.py
-python -m unittest tools.test_quick_commands -v
+python -m py_compile main.py ui.py actions/*.py core/*.py gui/*.py memory/*.py
+python -m unittest tools.test_quick_commands tools.test_desktop_verification tools.test_memory_sqlite tools.test_mcp_client -v
 python -m core.code_checks
 ```
 

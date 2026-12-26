@@ -1339,7 +1339,30 @@ def _switch_native_tab(browser_name: str, target: str = "", player=None) -> str:
         time.sleep(0.18)
         after_fronts = screenview.front_windows(limit=10)
         after_win = next((w for w in after_fronts if w[0] == pid), None)
-        after_title = after_win[2] if after_win else matched.name
+        after_title = after_win[2] if after_win else ""
+        switched = bool(after_title and (after_title != before_title or target_lc in after_title.lower()))
+        if not switched:
+            try:
+                after_view = screenview.look(budget_s=0.6, allow_ocr=False)
+                after_tabs = [
+                    el for el in getattr(after_view, "elements", [])
+                    if el.role == screenview.ROLE_TAB and el.rect[2] > 0
+                ]
+                switched = any(
+                    getattr(el, "selected", False) and target_lc in (el.name or "").lower()
+                    for el in after_tabs
+                )
+            except Exception:
+                pass
+        if not switched:
+            return outcome.unverified(
+                "browser_control",
+                f"Clicked tab {matched.name or target_str!r}, but could not confirm {browser_name} switched away from {before_title!r}.",
+                action="switch_tab",
+                browser=browser_name,
+                tab=matched.name or after_title or target_str,
+                window=after_title or before_title,
+            )
         return outcome.done(
             "browser_control",
             action="switch_tab",
@@ -1356,12 +1379,20 @@ def _switch_native_tab(browser_name: str, target: str = "", player=None) -> str:
         after_fronts = screenview.front_windows(limit=10)
         after_win = next((w for w in after_fronts if w[0] == pid), None)
         after_title = after_win[2] if after_win else ""
-        return outcome.done(
+        if after_title and after_title != before_title:
+            return outcome.done(
+                "browser_control",
+                action="switch_tab",
+                browser=browser_name,
+                tab=after_title,
+                verified=True,
+            )
+        return outcome.unverified(
             "browser_control",
+            f"Sent {mod}+{target_str} to {browser_name}, but window title remained {after_title or before_title!r}.",
             action="switch_tab",
             browser=browser_name,
             tab=after_title or target_str,
-            verified=True,
         )
 
     return outcome.failed(
@@ -1587,8 +1618,8 @@ def _close_other_native_tabs(browser_name: str, keep: str = "") -> str:
 
     final_view = screenview.look(budget_s=0.9, allow_ocr=False)
     final_tabs = _tabs(final_view)
-    if len(final_tabs) <= 1 or closed > 0:
-        kept_name = (final_tabs[0].name if final_tabs else None) or keep_tab.name or final_view.title
+    kept_name = (final_tabs[0].name if final_tabs else None) or keep_tab.name or final_view.title
+    if len(final_tabs) <= 1:
         return outcome.done(
             "browser_control",
             action="close_other_tabs",
@@ -1597,6 +1628,16 @@ def _close_other_native_tabs(browser_name: str, keep: str = "") -> str:
             closed_count=closed,
             remaining_tabs=len(final_tabs),
             verified=True,
+        )
+    if closed > 0:
+        return outcome.unverified(
+            "browser_control",
+            f"Closed {closed} tab(s) in {browser_name}, but {len(final_tabs)} tabs remain open.",
+            action="close_other_tabs",
+            browser=browser_name,
+            kept=kept_name,
+            closed_count=closed,
+            remaining_tabs=len(final_tabs),
         )
     return outcome.failed(
         "browser_control",
